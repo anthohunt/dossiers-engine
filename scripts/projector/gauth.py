@@ -1,6 +1,6 @@
 """Scoped Google auth for the dossier projector (Google Tasks + Calendar only).
 
-The token file is produced once by `autoriser.py` (OAuth "desktop app" flow) and refreshed here.
+The token file is produced once by `authorize.py` (OAuth "desktop app" flow) and refreshed here.
 Path: $DOSSIERS_GOOGLE_TOKEN, default ~/.config/dossiers-engine/token.json.
 """
 import os

@@ -1,0 +1,34 @@
+[project]
+name = "dossiers-engine"
+version = "0.1.0"
+description = "Per-subject Markdown memory for an AI assistant, projected to Google Tasks, Google Calendar and phone alarms"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "Anthony Hunt" }]
+dependencies = ["PyYAML>=6"]
+
+[project.optional-dependencies]
+google = [
+  "google-api-python-client>=2",
+  "google-auth>=2",
+  "google-auth-oauthlib>=1",
+  "icalendar>=5",
+]
+
+[project.urls]
+Homepage = "https://ingevision.cloud/en/?p=dossiers"
+Source = "https://github.com/anthohunt/dossiers-engine"
+
+# The scripts are run directly (python3 scripts/...); this file declares dependencies and tool settings only.
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+# Compact one-line imports and small lambdas are deliberate in these short scripts and tests.
+ignore = ["E401", "E701", "E702", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]

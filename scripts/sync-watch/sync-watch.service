@@ -1,6 +1,7 @@
 [Unit]
-Description=Alerte telephone si une synchro est en echec depuis 15 min
+Description=Phone alert when a dossiers sync has been failing for 15 minutes
 [Service]
 Type=oneshot
-# Adaptez le chemin : utilisateur systemd (systemctl --user) ou service systeme avec User=
-ExecStart=/usr/bin/python3 %h/dossiers-engine/scripts/sync-watch/sync-watch.py
+# User unit (systemctl --user). Adjust the engine path and, if needed, DOSSIERS_STATE and NTFY_ENV.
+Environment=DOSSIERS_ENGINE=%h/dossiers-engine
+ExecStart=/usr/bin/env python3 ${DOSSIERS_ENGINE}/scripts/sync-watch/sync-watch.py

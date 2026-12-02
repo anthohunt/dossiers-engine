@@ -2,7 +2,7 @@
 slug: feedback_reponses_courtes
 type: feedback
 status: active
-updated: 2026-05-12
+updated: 2027-05-12
 description: Préférence de style donnée par l'utilisateur (exemple)
 ---
 

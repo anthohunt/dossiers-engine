@@ -13,10 +13,11 @@ Calendar projection runs for any RDV line (primary calendar, or the one named by
 `calendar: <calendarId>`), unless it has an external attendee.
 """
 import os, re, glob, sys, argparse, subprocess, datetime
+from zoneinfo import ZoneInfo
 
-ROOT = os.environ.get("DOSSIERS_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.environ.get("DOSSIERS_DIR", "")
 TOPICS = os.path.join(ROOT, "topics")
-TZ = os.environ.get("DOSSIERS_TZ", "UTC")   # fuseau des heures écrites dans les dossiers
+TZ = os.environ.get("DOSSIERS_TZ", "UTC")   # time zone of the hours written in the dossiers
 
 DUE_RE = re.compile(r"\(due (\d{4}-\d{2}-\d{2})\)")
 TASKID_RE = re.compile(r"\[task:([^\]]+)\]")
@@ -27,11 +28,12 @@ VISIO_SPLIT_RE = re.compile(r"\s*\|\s*visio\s*:\s*", re.I)
 VISIO_URL_RE = re.compile(r"https?://\S+")
 
 
-ALARMSET_RE = re.compile(r"\[alarm-(?:set|missed)[^\]]*\]")
+ALARMSET_RE = re.compile(r"\[alarm-(?:set|missed|unsupported)[^\]]*\]")
 ALARM_DATE_RE = re.compile(r"^-\s*(?:~~)?\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+(.*)")
 ALARM_WEEKLY_RE = re.compile(r"^-\s*(?:~~)?\s*weekly:([A-Za-zÀ-ÿ,]+)\s+(\d{2}:\d{2})\s+(.*)", re.I)
 DAYMAP = {"DIM":1,"LUN":2,"MAR":3,"MER":4,"JEU":5,"VEN":6,"SAM":7}
-# Commande qui pose une alarme (voir alarme-ntfy.sh) ; absente = les lignes « ## Alarme » restent en attente.
+# Command that sets a phone alarm (see ntfy-alarm-adapter.sh). Unset: "## Alarme" lines stay pending.
+# Exit code 3 means "this alarm kind is not supported": the line is marked [alarm-unsupported] and not retried.
 PHONE_ALARM = os.environ.get("DOSSIERS_ALARM_CMD", "")
 
 
@@ -45,21 +47,25 @@ def _alarm_label(raw):
 
 
 def _run_phone_alarm(argv, dry, log, slug):
+    """Returns "set", "unsupported" or None (left pending, retried on the next run)."""
     if dry:
         log.append(f"[{slug}] DRY alarm " + " ".join(argv))
-        return True
+        return None
     if not PHONE_ALARM:
-        log.append(f"[{slug}] pas de DOSSIERS_ALARM_CMD : alarme laissée en attente")
-        return False
+        log.append(f"[{slug}] no DOSSIERS_ALARM_CMD: alarm left pending")
+        return None
     try:
         r = subprocess.run(PHONE_ALARM.split() + argv, capture_output=True, text=True, timeout=40)
         if r.returncode == 0:
-            return True
+            return "set"
+        if r.returncode == 3:
+            log.append(f"[{slug}] alarm not supported by DOSSIERS_ALARM_CMD: {r.stderr.strip()[:120]}")
+            return "unsupported"
         log.append(f"[{slug}] alarm command FAILED rc={r.returncode}: {r.stderr.strip()[:120]} (retry next run)")
-        return False
+        return None
     except Exception as e:
         log.append(f"[{slug}] alarm command error {type(e).__name__} (retry next run)")
-        return False
+        return None
 
 
 def front_matter(text):
@@ -128,12 +134,12 @@ class Tasks:
             return None
 
     def complete(self, list_name, tid):
-        """Retourne True si un appel a ete fait (tache reellement cloturee), False sinon."""
+        """True if a call was made (the task was really completed), False otherwise."""
         if self.dry:
             return False
         try:
-            # Une ligne barree reste barree pour toujours : sans ce test, chaque run re-cloturait
-            # toutes les taches deja faites (et Google repond 403 sur une tache deja completee).
+            # A struck line stays struck forever: without this check every run would complete
+            # every finished task again (Google answers 403 on an already completed task).
             cur = self.svc.tasks().get(tasklist=self.list_id(list_name), task=tid).execute()
             if cur.get("status") == "completed":
                 return False
@@ -162,7 +168,7 @@ class Calendar:
     def __init__(self, dry):
         self.dry = dry
         self._svc = None
-        # Agenda cible du dossier en cours : front-matter `calendar: <calendarId>`, sinon primary.
+        # Target calendar of the current dossier: front-matter `calendar: <calendarId>`, else primary.
         self.calendar_id = "primary"
 
     @property
@@ -174,16 +180,17 @@ class Calendar:
 
     def create(self, date, time, desc):
         if time:
-            start = {"dateTime": f"{date}T{time}:00", "timeZone": TZ}
-            h, m = int(time[:2]), int(time[3:])
-            end_h = (h + 1) % 24
-            end = {"dateTime": f"{date}T{end_h:02d}:{m:02d}:00", "timeZone": TZ}
+            t0 = datetime.datetime.fromisoformat(f"{date}T{time}")
+            start = {"dateTime": t0.isoformat(), "timeZone": TZ}
+            end = {"dateTime": (t0 + datetime.timedelta(hours=1)).isoformat(), "timeZone": TZ}
         else:
+            # Google all-day events end on the next day (exclusive end date).
             start = {"date": date}
-            end = {"date": date}
+            end = {"date": (datetime.date.fromisoformat(date) + datetime.timedelta(days=1)).isoformat()}
         summary, location, description = _parse_rdv_desc(desc)
         body = {"summary": summary, "start": start, "end": end,
-                "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 1440}, {"method": "popup", "minutes": 60}]}}
+                "reminders": {"useDefault": False,
+                              "overrides": [{"method": "popup", "minutes": 1440}, {"method": "popup", "minutes": 60}]}}
         if location:
             body["location"] = location
         if description:
@@ -299,8 +306,9 @@ def project_file(path, tasks, cal, dry, log):
             new = new.replace(line, line.rstrip() + f" [cal:{cid}]", 1)
             changed = True
 
-    # --- Alarme -> phone-alarm (idempotent via [alarm-set]; retry si tel injoignable) ---
-    today = datetime.date.today().isoformat()
+    # --- Alarme -> phone alarm (idempotent via [alarm-set]; retried while the phone is unreachable) ---
+    now = datetime.datetime.now(ZoneInfo(TZ))
+    today = now.date().isoformat()
     for line in section_lines(text, "Alarme"):
         if ALARMSET_RE.search(line):
             continue
@@ -314,28 +322,39 @@ def project_file(path, tasks, cal, dry, log):
             nums = [str(DAYMAP[d]) for d in toks if d in DAYMAP]
             if not nums:
                 continue
-            tm = wk.group(2); label = _alarm_label(wk.group(3))
+            tm = wk.group(2)
+            label = _alarm_label(wk.group(3))
             argv = ["--hour", str(int(tm[:2])), "--minute", tm[3:], "--label", label, "--days", ",".join(nums)]
-            if silent: argv.append("--silent")
-            if novib: argv.append("--no-vibrate")
+            if silent:
+                argv.append("--silent")
+            if novib:
+                argv.append("--no-vibrate")
             log.append(f"[{slug}] alarm weekly {','.join(toks)} {tm} '{label}'")
-            if _run_phone_alarm(argv, dry, log, slug):
-                new = new.replace(line, line.rstrip() + f" [alarm-set:{today}]", 1); changed = True
+            res = _run_phone_alarm(argv, dry, log, slug)
+            if res:
+                new = new.replace(line, line.rstrip() + f" [alarm-{res}:{today}]", 1)
+                changed = True
         elif dm:
             date, tm, rest = dm.group(1), dm.group(2), dm.group(3)
             label = _alarm_label(rest)
             if date > today:
                 continue
-            if date < today:
+            if date < today or (date == today and tm <= now.strftime("%H:%M")):
                 log.append(f"[{slug}] alarm MISSED {date} {tm} '{label}'")
-                new = new.replace(line, line.rstrip() + f" [alarm-missed:{today}]", 1); changed = True
+                if not dry:
+                    new = new.replace(line, line.rstrip() + f" [alarm-missed:{today}]", 1)
+                    changed = True
                 continue
             argv = ["--hour", str(int(tm[:2])), "--minute", tm[3:], "--label", label]
-            if silent: argv.append("--silent")
-            if novib: argv.append("--no-vibrate")
+            if silent:
+                argv.append("--silent")
+            if novib:
+                argv.append("--no-vibrate")
             log.append(f"[{slug}] alarm today {tm} '{label}'")
-            if _run_phone_alarm(argv, dry, log, slug):
-                new = new.replace(line, line.rstrip() + f" [alarm-set:{today}]", 1); changed = True
+            res = _run_phone_alarm(argv, dry, log, slug)
+            if res:
+                new = new.replace(line, line.rstrip() + f" [alarm-{res}:{today}]", 1)
+                changed = True
 
     if changed and not dry:
         with open(path, "w", encoding="utf-8") as f:
@@ -344,29 +363,35 @@ def project_file(path, tasks, cal, dry, log):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true")
+    ap = argparse.ArgumentParser(description="Project the Pending, RDV and Alarme sections of $DOSSIERS_DIR/topics/*.md "
+                                             "into Google Tasks, Google Calendar and the alarm command.")
+    ap.add_argument("--dry-run", action="store_true", help="print what would be done; no Google call, no file written")
+    ap.add_argument("--no-commit", action="store_true", help="write the IDs back but do not commit (sync.sh commits)")
     args = ap.parse_args()
+    if not ROOT or not os.path.isdir(TOPICS):
+        sys.exit("project.py: set DOSSIERS_DIR to your dossiers repository (it must contain topics/)")
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     tasks = Tasks(args.dry_run)
     cal = Calendar(args.dry_run)
-    log, any_changed = [], False
+    log, changed_files = [], []
     for path in sorted(glob.glob(os.path.join(TOPICS, "*.md"))):
         if os.path.basename(path).startswith("_"):
             continue
         try:
             if project_file(path, tasks, cal, args.dry_run, log):
-                any_changed = True
+                changed_files.append(path)
         except Exception as e:
             log.append(f"ERROR projecting {os.path.basename(path)}: {type(e).__name__}: {e}")
     for line in log:
         print(line)
     if not log:
         print("nothing to project")
-    if any_changed and not args.dry_run:
-        subprocess.run(["git", "add", "-A"], cwd=ROOT, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "project: tasks/calendar"], cwd=ROOT, capture_output=True)
-        print("committed ID write-backs")
+    if changed_files and not args.dry_run and not args.no_commit:
+        subprocess.run(["git", "add", "--", *changed_files], cwd=ROOT, capture_output=True)
+        r = subprocess.run(["git", "commit", "-m", "project: tasks/calendar", "--", *changed_files],
+                           cwd=ROOT, capture_output=True)
+        if r.returncode == 0:
+            print("committed ID write-backs")
 
 
 if __name__ == "__main__":

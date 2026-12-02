@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Veille des synchronisations (dépôt de dossiers, skills… entre vos machines).
+"""Watch the syncs and alert the phone when one keeps failing.
 
-Une synchro en échec ne se voit nulle part si personne ne la regarde. Chaque machine publie l'état de sa synchro
-dans un dossier commun (DOSSIERS_STATE, par défaut ~/.local/state/dossiers-engine) :
-  <nom>.status.json   {"ok": true}  ou  {"ok": false, "error": "texte"}
-  <nom>.error         fichier texte non vide = échec, son contenu est le motif
-Si une synchro est en échec depuis plus de 15 min, une notification part sur le téléphone (ntfy, priorité 3), au plus
-une fois toutes les 6 h par synchro. À lancer toutes les 5 min (sync-watch.timer ou cron).
-Réglages ntfy : fichier NTFY_ENV (voir ../ntfy.env.example).
+A failing sync shows nowhere unless someone looks. Each sync records its state in DOSSIERS_STATE
+(default ~/.local/state/dossiers-engine):
+  <name>.status.json   {"ok": true}  or  {"ok": false, "error": "text"}   (scripts/sync.sh writes sync.status.json)
+  <name>.error         a non-empty text file means failure; its content is the reason (for other sync tools)
+When a sync has been failing for more than 15 minutes, a ntfy notification (priority 3) goes to the phone, at most
+once every 6 hours per sync. Run it every 5 minutes (sync-watch.timer or cron).
+ntfy settings: the NTFY_ENV file (see ../ntfy.env.example).
 """
+import argparse
 import glob
 import json
 import os
@@ -17,59 +18,64 @@ import urllib.request
 
 D = os.environ.get("DOSSIERS_STATE", os.path.expanduser("~/.local/state/dossiers-engine"))
 STATE = os.path.join(D, "sync-watch.json")
-SEUIL, RAPPEL = 15 * 60, 6 * 3600
+THRESHOLD, REMINDER = 15 * 60, 6 * 3600
 
 
 def env():
     e = {}
-    for l in open(os.environ.get("NTFY_ENV", os.path.expanduser("~/.config/dossiers-engine/ntfy.env"))):
-        if "=" in l and not l.lstrip().startswith("#"):
-            k, v = l.strip().split("=", 1)
+    for line in open(os.environ.get("NTFY_ENV", os.path.expanduser("~/.config/dossiers-engine/ntfy.env"))):
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.strip().split("=", 1)
             e[k] = v.strip().strip('"')
     return e
 
 
-def etats():
+def states():
+    """{sync name: None if ok, else the error text}."""
     out = {}
     for f in sorted(glob.glob(os.path.join(D, "*.status.json"))):
-        nom = os.path.basename(f)[: -len(".status.json")]
+        name = os.path.basename(f)[: -len(".status.json")]
         try:
             j = json.load(open(f, encoding="utf-8-sig"))
-            out[nom] = None if j.get("ok") else (j.get("error") or "echec")
+            out[name] = None if j.get("ok") else (j.get("error") or "failed")
         except Exception as ex:
-            out[nom] = "etat illisible: %s" % ex
+            out[name] = "unreadable state: %s" % ex
     for f in sorted(glob.glob(os.path.join(D, "*.error"))):
-        nom = os.path.basename(f)[: -len(".error")]
-        txt = open(f).read().strip()
-        out[nom] = txt or None
+        name = os.path.basename(f)[: -len(".error")]
+        out[name] = open(f).read().strip() or None
     return out
 
 
-def notifier(titre, msg):
+def notify(title, msg):
     e = env()
     req = urllib.request.Request(
         e["NTFY_URL"] + "/" + e["NTFY_TOPIC"], data=msg.encode(), method="POST",
         headers={"Authorization": "Bearer " + e["NTFY_TOKEN"], "Priority": "3",
-                 "Tags": "warning", "Title": titre.encode("ascii", "ignore").decode()})
+                 "Tags": "warning", "Title": title.encode("ascii", "ignore").decode()})
     urllib.request.urlopen(req, timeout=15)
 
 
-def main():
+def check(now=None, send=notify):
+    """One pass: update sync-watch.json and send the alerts that are due. Returns the alerts sent."""
     os.makedirs(D, exist_ok=True)
     st = json.load(open(STATE)) if os.path.exists(STATE) else {}
-    now = time.time()
-    for nom, err in etats().items():
-        s = st.setdefault(nom, {})
+    now = time.time() if now is None else now
+    sent = []
+    for name, err in states().items():
         if not err:
-            st[nom] = {}
+            st[name] = {}
             continue
-        s.setdefault("depuis", now)
-        if now - s["depuis"] >= SEUIL and now - s.get("notifie", 0) >= RAPPEL:
-            minutes = int((now - s["depuis"]) // 60)
-            notifier("Sync en echec : " + nom, "Depuis %d min. %s" % (minutes, err[:300]))
-            s["notifie"] = now
+        s = st.setdefault(name, {})
+        s.setdefault("since", now)
+        if now - s["since"] >= THRESHOLD and now - s.get("notified", now - REMINDER) >= REMINDER:
+            minutes = int((now - s["since"]) // 60)
+            send("Sync failing: " + name, "For %d min. %s" % (minutes, err[:300]))
+            s["notified"] = now
+            sent.append(name)
     json.dump(st, open(STATE, "w"))
+    return sent
 
 
 if __name__ == "__main__":
-    main()
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    check()

@@ -1,109 +1,117 @@
-# dossiers-engine — a Markdown memory per subject, projected to Google Tasks, Calendar and your phone
+**English** · [Français](README.fr.md)
 
-One Markdown file per subject (`topics/<slug>.md`) in a git repository is the **single source of truth** for what you
-and your AI assistant know about it: current state, dated journal, open actions, appointments, alarms and side notes.
+# dossiers-engine
 
-- A **generated index** (`MEMORY.md`, built from the front-matter, with natural-name aliases) is loaded at the start of
-  each assistant session, so "open the dossier about the street party" resolves without searching.
-- A **projector** turns lines you write (`## Pending`, `## RDV`, `## Alarme`) into Google Tasks, Google Calendar events
-  and phone alarms, and writes the IDs back into the file: idempotent, no duplicates.
-- A **sync script** commits, normalises headers, regenerates the index, projects, and pushes, every minute if you want.
-- Two **Claude Code skills** (`update-dossier`, `open-dossier`) write and read the dossiers.
+[![tests](https://github.com/anthohunt/dossiers-engine/actions/workflows/tests.yml/badge.svg)](https://github.com/anthohunt/dossiers-engine/actions/workflows/tests.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![License: Apache-2.0 / CC BY 4.0](https://img.shields.io/badge/license-Apache--2.0%20%2F%20CC%20BY%204.0-lightgrey)
 
-This repository is the **engine only**. Your dossiers are personal: keep them in your own *private* repository and
-never publish them. Fictional examples are in `examples/`.
+**A long-term memory for an AI assistant: one Markdown file per subject in a private git repository.** The assistant
+reads an index of all subjects at the start of each session and writes facts, decisions and next steps back into the
+right file. Tasks, appointments and alarms written in a file become Google Tasks, Google Calendar events and phone
+alarms, without duplicates.
 
-> The scripts' messages, the skills and the dossier section names (`## État actuel`, `## RDV`…) are in French; the
-> section names are part of the format the scripts parse. See `docs/methode.md` (French) for the method:
-> the four registers of a dossier, notes as branches, bridges between dossiers, and the projection rules.
+![Real terminal session on the example dossiers: the Pending, RDV and Alarme sections of a dossier, the generated MEMORY.md index, and the projector's dry run listing the tasks and events it would create](docs/img/terminal-dry-run.png)
 
-## What is in the box
+*Real output of the scripts on `examples/` (projector in dry-run mode, no Google account).*
 
-| Path | Role |
-| --- | --- |
-| `scripts/gen-index.py` | Builds `MEMORY.md` from `topics/*.md` (slug, type, aliases, one-line summary). Warns past 40 KB. |
-| `scripts/normaliser.py` | Keeps every header in one flat, Obsidian-readable format and fixes broken `[[links]]` (idempotent). |
-| `scripts/verifier-journal.py` | Checks that splitting a long dossier into "state + journal" lost no line. |
-| `scripts/projector/project.py` | Pending → Google Tasks, RDV → Google Calendar (visio links, external attendees skipped), Alarme → alarm command. |
-| `scripts/projector/autoriser.py`, `gauth.py` | One-time Google OAuth ("desktop app" client) and token refresh. |
-| `scripts/projector/ics-import.py` | Imports an `.ics` invitation (stdin) into Google Calendar (insert, update, cancel). |
-| `scripts/sync.sh` | The sync loop: commit, fetch, rebase/merge, normalise, index, project, push; writes `.sync_broken` on a real conflict instead of failing silently. |
-| `scripts/sync-watch/` | Phone notification (ntfy) when a sync has been failing for 15 minutes. systemd units included. |
-| `scripts/ntfy-alarm.sh`, `alarme-ntfy.sh`, `ntfy-server/` | Self-hosted [ntfy](https://ntfy.sh) alarms that ring on the phone, with a silent heads-up 2 h before; docker-compose for the server. |
-| `skills/` | `update-dossier` and `open-dossier` (Claude Code skills, French). |
-| `examples/` | Three invented dossiers and a journal. |
-| `tests/` | Tests on real files and a throw-away git repo; the projector talks to a fake Google that records calls. |
+## How it works
 
-## Requirements
+- **Write.** The `update-dossier` skill (Claude Code) edits `topics/<slug>.md`: current state, dated journal, actions,
+  appointments, alarms.
+- **Find.** `MEMORY.md`, one line per dossier with natural-language aliases, is generated from the headers and loaded at
+  the start of each session, so "open the street party dossier" lands on the right file without a search.
+- **Project.** Lines under `## Pending`, `## RDV` (appointments) and `## Alarme` become Google Tasks, Calendar events and
+  phone alarms. The IDs are written back next to each line, so nothing is created twice.
+- **Sync.** `scripts/sync.sh` commits, rebases, normalises headers, rebuilds the index, projects and pushes. A real
+  conflict leaves a `.sync_broken` file and a failed `sync.status.json`; `sync-watch` alerts the phone after 15 minutes.
+- **Stay private.** The engine is public, your dossiers are not. Invented examples are in `examples/`; the method is
+  described in `docs/methode.md` (French).
 
-- Linux or macOS with `bash`, `git`, Python ≥ 3.10.
-- `pip install PyYAML` for the index, the normaliser and the sync.
-- For the projector: `pip install -r scripts/projector/requirements.txt` (Google API client, `icalendar`) and a Google
-  Cloud project with the **Tasks** and **Calendar** APIs enabled and an OAuth client of type *Desktop app*.
-- Optional: a [ntfy](https://docs.ntfy.sh) server and `curl` for phone alarms; [Claude Code](https://code.claude.com/docs/en/overview)
-  for the two skills (a separate Anthropic product).
+![Architecture: the assistant writes a dossier; the sync commits it, rebuilds the index, runs the projector towards Google Tasks, Calendar and the phone, and pushes to a private remote that other machines pull; the next session reads the index](docs/architecture.svg)
 
-## Quick start
+<details><summary>Diagram in French</summary>
+
+![Architecture de dossiers-engine](docs/architecture.fr.svg)
+
+</details>
+
+## Quick start (no Google account needed)
 
 ```bash
-git clone <this repository> dossiers-engine && cd dossiers-engine
-python3 -m pip install PyYAML
-# 1. your private dossiers repository
-mkdir -p ~/mes-dossiers/{topics,journal} && git -C ~/mes-dossiers init -b main
-cp examples/topics/*.md ~/mes-dossiers/topics/ && cp examples/journal/*.md ~/mes-dossiers/journal/
-export DOSSIERS_DIR=~/mes-dossiers
-printf '.projector.log\n.sync_broken\n' > $DOSSIERS_DIR/.gitignore
-# 2. index and dry-run of the projection (no Google account needed)
-python3 scripts/gen-index.py                     # -> MEMORY.md
-python3 scripts/projector/project.py --dry-run   # shows what would be created
-# 3. tests
-python3 -m unittest discover -s tests
+git clone https://github.com/anthohunt/dossiers-engine && cd dossiers-engine
+python3 -m pip install -r requirements.txt                 # PyYAML
+mkdir -p ~/my-dossiers/{topics,journal} && git -C ~/my-dossiers init
+cp examples/topics/*.md ~/my-dossiers/topics/ && cp examples/journal/*.md ~/my-dossiers/journal/
+export DOSSIERS_DIR=~/my-dossiers                          # every script requires it
+python3 scripts/gen-index.py                               # writes ~/my-dossiers/MEMORY.md
+python3 scripts/projector/project.py --dry-run             # shows what would be created
+python3 -m unittest discover -s tests                      # 21 tests, no network
 ```
 
-### Projection to Google (once)
+## Going further
 
-```bash
-python3 -m pip install -r scripts/projector/requirements.txt
-python3 scripts/projector/autoriser.py client_secret.json   # opens a browser, writes ~/.config/dossiers-engine/token.json
-export DOSSIERS_TZ=Europe/Paris                              # time zone of the hours written in your dossiers (default UTC)
-python3 scripts/projector/project.py                         # for real
+**Google.** `pip install -r scripts/projector/requirements.txt`, a Google Cloud project with the Tasks and Calendar
+APIs enabled and an OAuth client of type *Desktop app*, then once:
+`python3 scripts/projector/authorize.py client_secret.json` (scopes: Tasks and Calendar events only; the token goes to
+`~/.config/dossiers-engine/token.json`). Tasks go to the list named by `tasklist:` in a dossier's header; events go to
+the primary calendar or to `calendar: <calendarId>`. Set `DOSSIERS_TZ` (e.g. `Europe/Paris`) to the time zone of the
+hours you write.
+
+**Sync.** Add a private remote to your dossiers repository, then run
+`DOSSIERS_PROJECTOR_PYTHON=$(which python3) bash scripts/sync.sh` from cron every minute (with `DOSSIERS_CRON=1`) or a
+systemd timer. Under cron or systemd the projector itself runs at most every 9 minutes; a manual run always projects.
+Add `.projector.log` and `.sync_broken` to the dossiers repository's `.gitignore`.
+
+**Alarms.** `DOSSIERS_ALARM_CMD` names the command that rings the phone. `scripts/ntfy-alarm-adapter.sh` translates the
+projector's call into `scripts/ntfy-alarm.sh`, which talks to a [ntfy](https://docs.ntfy.sh) server
+(`scripts/ntfy-server/` has a docker-compose file; settings in `scripts/ntfy.env.example`). Any other command that
+accepts `--hour H --minute M --label TEXT [--days 2,3] [--silent] [--no-vibrate]` works too.
+
+**Sync alerts.** `scripts/sync-watch/` (script and systemd units) sends a ntfy notification when a sync has been failing
+for 15 minutes.
+
+**Skills.** Copy `skills/update-dossier` and `skills/open-dossier` into `~/.claude/skills/`, set `DOSSIERS_DIR` and
+`DOSSIERS_ENGINE` (this clone), and import `MEMORY.md` from your `CLAUDE.md`
+([Claude Code](https://code.claude.com/docs/en/overview)).
+
+Other settings: `DOSSIERS_STATE` (logs and sync state, default `~/.local/state/dossiers-engine`), `DOSSIERS_PYTHON`,
+`DOSSIERS_GOOGLE_TOKEN`, `NTFY_ENV`, `ALARM_REGISTER`. Every script has `--help`.
+
+## Dossier format
+
+```markdown
+---
+slug: project_street_party
+type: project            # project | reference | feedback | user
+aliases: [street party, neighbours' lunch]
+tasklist: Street party   # Google Tasks list (optional)
+---
+## État actuel           <- current state, its first point is the index summary
+## Pending               <- "- text (due YYYY-MM-DD)"            -> Google Tasks
+## RDV                   <- "- YYYY-MM-DD [HH:MM] text"          -> Google Calendar
+## Alarme                <- "- YYYY-MM-DD HH:MM text"            -> phone alarm
 ```
 
-Tasks are created only for dossiers that declare `tasklist: <list name>`; events go to the primary calendar, or to the
-calendar named by `calendar: <calendarId>` in the front-matter. The token and the client secret are never committed
-(see `.gitignore`).
+The section names are French (`État actuel` = current state, `RDV` = appointment, `Alarme` = alarm) because the
+scripts parse them; the skills are in French too. Striking a line (`~~…~~`) completes the task or deletes the event.
 
-### Sync loop and alarms
+## Limitations
 
-```bash
-# remote required: git -C $DOSSIERS_DIR remote add origin <your private remote>
-DOSSIERS_PROJECTEUR_PYTHON=$(which python3) bash scripts/sync.sh      # cron: * * * * * with DOSSIERS_CRON=1
-cp scripts/ntfy.env.example ~/.config/dossiers-engine/ntfy.env       # edit URL, topic, token (chmod 600)
-export DOSSIERS_ALARM_CMD="$PWD/scripts/alarme-ntfy.sh"              # the projector rings alarms through it
-```
-
-Settings (environment variables): `DOSSIERS_DIR` (your dossiers repository), `DOSSIERS_STATE` (logs and sync state,
-default `~/.local/state/dossiers-engine`), `DOSSIERS_PYTHON`, `DOSSIERS_PROJECTEUR_PYTHON`, `DOSSIERS_TZ`,
-`DOSSIERS_GOOGLE_TOKEN`, `DOSSIERS_ALARM_CMD`, `NTFY_ENV`, `ALARM_REGISTER`.
-`ntfy-server/docker-compose.yml` runs a ntfy server behind your own HTTPS proxy.
-
-### The skills
-
-Copy `skills/update-dossier` and `skills/open-dossier` into `~/.claude/skills/`, and make `MEMORY.md` part of your
-assistant's context (for Claude Code: import it from your `CLAUDE.md`). The skills assume the dossiers live in `$DOSSIERS_DIR`.
-
-## Not included, on purpose
-
-- Any real dossier. The method keeps health, family, money and work subjects in one place: that repository must stay private.
-- Service-specific glue (a dashboard of links, a phone macro, a shared-drive client): not part of the engine.
+- **Linux only**: the shell scripts rely on GNU `flock`, `date -d` and `stat -c`. `sync.sh` stops with an error if
+  `flock` is missing.
+- **Weekly alarms** (`weekly:SAM 09:00 …`) need an alarm command that supports them. ntfy only schedules one-off
+  messages, so with the provided adapter these lines are marked `[alarm-unsupported]`.
+- **Appointments with an external attendee** (`@attendee=…`) are skipped on purpose (`NEEDS_CONFIRM`): an invitation
+  would be sent to someone else.
+- An alarm is set on its day only; an alarm whose time has passed is marked `[alarm-missed]`.
+- The section names are French and are not configurable.
 
 ## Licenses
 
-- Code: Apache License 2.0 (`LICENSE`, `NOTICE`).
-- Documentation, example dossiers and skills (`README.md`, `docs/`, `examples/`, `skills/`): CC BY 4.0 (`LICENSE-docs`).
-- Third-party dependencies are installed from PyPI, not redistributed; see `NOTICE`. The ntfy server is a separate
-  service (Apache-2.0 / GPL-2.0 dual license).
+Code under Apache 2.0 (`LICENSE`, `NOTICE`); documentation, examples and skills under CC BY 4.0 (`LICENSE-docs`).
+Dependencies are installed from PyPI, not redistributed. Changes are listed in `CHANGELOG.md`.
 
 ---
 
-**Anthony Hunt** · [Project page on ingevision.cloud](https://ingevision.cloud/?lang=en&p=dossiers) · [LinkedIn](https://www.linkedin.com/in/anthony-hunt-3948a9196) · [GitHub profile](https://github.com/anthohunt)
+**Anthony Hunt** · [Project page](https://ingevision.cloud/en/?p=dossiers) · [LinkedIn](https://www.linkedin.com/in/anthony-hunt-3948a9196) · [GitHub](https://github.com/anthohunt)

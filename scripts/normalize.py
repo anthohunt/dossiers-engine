@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
-"""Normalise l'en-tete (front-matter) et les liens des dossiers topics/*.md.
+"""Normalise the front-matter and the links of the dossiers $DOSSIERS_DIR/topics/*.md.
 
-Un seul format, lisible par Obsidian (proprietes a plat) et par les scripts
-(gen-index.py, projector/project.py lisent ligne a ligne) :
+One format, readable by Obsidian (flat properties) and by the scripts (gen-index.py and projector/project.py
+read line by line):
 
     slug, type, status, updated, aliases, links, tasklist, calendar, repos, description
 
-- Le bloc imbrique `metadata:` (ecrit par l'outil memoire de Claude Code) est
-  remis a plat ; `name: ""`, `node_type`, `originSessionId`, `modified` sont retires.
-- `links:` devient une liste de "[[slug]]" (Obsidian les compte comme liens).
-- Les liens mal ecrits (tirets, `.md` en trop, prefixe oublie) sont corriges
-  dans l'en-tete et dans le texte.
+- A nested `metadata:` block (written by Claude Code's memory tool) is flattened; `name: ""`, `node_type`,
+  `originSessionId` and `modified` are removed.
+- `links:` becomes a list of "[[slug]]" (Obsidian counts them as links).
+- Badly written links (dashes instead of underscores, a trailing `.md`, a missing prefix) are fixed in the
+  header and in the body.
 
-Idempotent : sans changement a faire, aucun fichier n'est reecrit.
-Usage : normaliser.py [--dry] [--quiet]
+Idempotent: when there is nothing to change, no file is rewritten.
 """
-import glob, json, os, re, sys, datetime
+import argparse, glob, json, os, re, sys, datetime
 import yaml
 
-ROOT = os.environ.get("DOSSIERS_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("DOSSIERS_DIR", "")
 TOPICS = os.path.join(ROOT, "topics")
 ORDRE = ["slug", "type", "status", "updated", "aliases", "links",
          "tasklist", "calendar", "repos", "description"]
 LISTES = {"aliases", "links", "repos"}
 JETES = {"node_type", "originSessionId", "modified"}
-# anciens noms de dossiers, renommes depuis : fichier facultatif scripts/renames.json {"ancien-nom": "nouveau-slug"}
+# Former dossier names: optional file scripts/renames.json {"old-name": "new_slug"}
 _REN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "renames.json")
 RENOMMES = json.load(open(_REN, encoding="utf-8")) if os.path.exists(_REN) else {}
 PLAIN = re.compile(r"^[\w\d][\w\d .,/@()'+-]*$")
@@ -127,7 +126,7 @@ def normaliser(path, connus, rapport):
         else:
             plat[k] = a if a not in (None, "") else b
     plat["slug"] = plat.get("slug") or nom
-    # liens de l'en-tete -> "[[slug]]" resolus
+    # header links -> resolved "[[slug]]"
     liens = []
     for l in plat.get("links", []):
         c = l.strip()
@@ -135,7 +134,7 @@ def normaliser(path, connus, rapport):
             c = c[2:-2]
         r = resoudre(c, connus)
         if r is None:
-            rapport.append(f"{nom}: lien d'en-tete introuvable -> {c}")
+            rapport.append(f"{nom}: header link not found -> {c}")
             r = c
         if r != nom:
             liens.append(f"[[{r}]]")
@@ -151,7 +150,7 @@ def normaliser(path, connus, rapport):
         cible, suite = m.group(1), m.group(2)
         r = resoudre(cible, connus)
         if r is None:
-            rapport.append(f"{nom}: lien du texte introuvable -> {cible.strip()}")
+            rapport.append(f"{nom}: body link not found -> {cible.strip()}")
             return m.group(0)
         return f"[[{r}{suite}]]"
 
@@ -161,22 +160,27 @@ def normaliser(path, connus, rapport):
 
 
 def main():
-    dry = "--dry" in sys.argv
-    quiet = "--quiet" in sys.argv
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry", action="store_true", help="report what would change, write nothing")
+    ap.add_argument("--quiet", action="store_true", help="print only when files changed")
+    a = ap.parse_args()
+    dry, quiet = a.dry, a.quiet
+    if not ROOT or not os.path.isdir(TOPICS):
+        sys.exit("normalize.py: set DOSSIERS_DIR to your dossiers repository (it must contain topics/)")
     connus = slugs_connus()
     rapport, changes = [], 0
     for p in sorted(glob.glob(os.path.join(TOPICS, "*.md"))):
         try:
             neuf = normaliser(p, connus, rapport)
         except yaml.YAMLError as e:
-            rapport.append(f"{os.path.basename(p)}: en-tete illisible ({e.__class__.__name__})")
+            rapport.append(f"{os.path.basename(p)}: unreadable header ({e.__class__.__name__})")
             continue
         if neuf is not None:
             changes += 1
             if not dry:
                 open(p, "w", encoding="utf-8", newline="\n").write(neuf)
     if not quiet or changes:
-        print(f"{'a normaliser' if dry else 'normalises'}: {changes} dossiers")
+        print(f"{'to normalise' if dry else 'normalised'}: {changes} dossiers")
     if not quiet:
         for r in rapport:
             print("  " + r)

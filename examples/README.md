@@ -1,6 +1,6 @@
-# Sample dossiers (fictional)
+# Dossiers d'exemple (inventés)
 
-> This document is in French.
+> Document en français, comme les exemples. Le format est décrit en anglais dans le [README](../README.md).
 
 Trois dossiers inventés pour essayer le moteur : un projet (`project_`), une fiche de référence (`reference_`) et une
 préférence (`feedback_`), plus le journal du projet. Copiez-les dans votre propre dépôt de dossiers :

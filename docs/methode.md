@@ -1,6 +1,6 @@
-# The dossier method
+# La méthode des dossiers
 
-> This document is in French.
+> Document en français. Le résumé en anglais est dans le [README](../README.md).
 
 Une mémoire par sujet, lisible par un assistant d'IA avant de l'être par une personne : un fichier Markdown par sujet,
 versionné dans git, synchronisé entre vos machines.
