@@ -12,14 +12,14 @@ chemin ou dit « dans l'explorateur ».
 
 ### Étape 1 — Résoudre le sujet
 `MEMORY.md` est déjà dans votre contexte : chaque dossier de type project ou reference y porte ses alias entre `⟨ ⟩`
-(`- project_fete_du_quartier ⟨fête du quartier; repas de rue; buvette⟩ — <résumé>`). **Rapprochez d'abord le nom prononcé de
+(`- project_fete_du_quartier ⟨fête du quartier, repas de rue, buvette⟩ — <résumé>`). **Rapprochez d'abord le nom prononcé de
 ces alias**, sans toucher au shell : cela règle presque toujours la question. Seulement si l'index ne donne rien,
 cherchez par mots-clés dans `topics/` (`grep -ril <mot> $DOSSIERS_DIR/topics`). Plusieurs candidats : UNE question.
 
 ### Étape 2 — Lire les couches (en parallèle si possible)
 1. `topics/<slug>.md` : son `## État actuel` est l'état du jour ; suivez les `[[liens]]` utiles.
 2. `journal/<slug>-journal.md` : seulement si la question porte sur le passé (« quand », « pourquoi avait-on… »).
-3. **Tâches ouvertes** de la liste `tasklist:` du dossier (`gws tasks tasks list …` ou l'API Google Tasks).
+3. **Tâches ouvertes** de la liste `tasklist:` du dossier (API Google Tasks, ou l'outil Google Tasks dont dispose l'assistant).
 4. **Prochains rendez-vous** liés (Agenda, 60 jours, mot-clé du sujet).
 5. `## Dépôts` : si le dossier documente du code, l'état des dépôts (`git status`, dernier commit).
 Sautez sans bruit une couche que le sujet n'a pas (pas de liste Tasks : dites-le dans le point).

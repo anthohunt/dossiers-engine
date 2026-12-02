@@ -49,7 +49,8 @@ description: <une ligne>
 
 ## Alarme
 - YYYY-MM-DD HH:MM <libellé> [silent] [novib]   # une fois ; posée le jour J, puis [alarm-set:<date>]
-- weekly:JEU 07:15 <libellé>                     # récurrence hebdomadaire (LUN, MAR, MER, JEU, VEN, SAM, DIM ; ou « JEU,VEN »)
+- weekly:JEU 07:15 <libellé>                     # hebdomadaire (LUN … DIM, ou « JEU,VEN ») : seulement si la commande
+                                                 # d'alarme le permet ; avec ntfy, la ligne reçoit [alarm-unsupported]
 
 ## Dépôts
 - <nom> — `<chemin>` [machine] → <URL du remote, ou « aucun remote »> — <YYYY-MM-DD> `<sha court>`
@@ -113,7 +114,7 @@ avance sur la réalité.
 Un dossier sans code n'a ni `repos:` ni `## Dépôts`.
 
 ### Étape 4 — Commiter et pousser le dossier maintenant
-Après l'édition, commiter et pousser le dépôt de dossiers lui-même, tout de suite (`scripts/sync.sh` fait le tour complet :
+Après l'édition, commiter et pousser le dépôt de dossiers lui-même, tout de suite (`$DOSSIERS_ENGINE/scripts/sync.sh`, où `DOSSIERS_ENGINE` est le clone du moteur, fait le tour complet :
 normalisation, index, projecteur, push). Avant d'écrire, `git fetch` ; si le dépôt est en retard ou si `.sync_broken`
 existe, fusionner les deux versions avec soin, jamais en écrasant aveuglément l'une par l'autre.
 Ne régénérez pas `MEMORY.md` à la main (généré) ; ne créez pas de tâches ou d'événements à la main.
