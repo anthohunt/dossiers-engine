@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Verifie le decoupage d'un dossier en « etat present » + journal.
+"""Check that splitting a long dossier into "current state" + journal lost nothing.
 
     check-journal.py <original.md> <slug>
 
-- aucune ligne du corps original ne se perd : chacune se retrouve, telle quelle,
-  dans topics/<slug>.md ou dans journal/<slug>-journal.md ;
-- les lignes projetees ([task:ID] / [cal:ID]) restent dans topics/<slug>.md ;
-- « ## État actuel » tient en 15 lignes au plus.
-Sortie 0 = conforme ; sinon la liste des ecarts.
+- every line of the original body is found, unchanged, in topics/<slug>.md or journal/<slug>-journal.md;
+- projected lines ([task:ID] / [cal:ID]) stay in topics/<slug>.md;
+- "## État actuel" (current state) is at most 15 lines.
+Exit 0 = compliant; otherwise the list of differences, exit 1.
 """
-import os, re, sys
+import argparse, os, re, sys
 
-ROOT = os.environ.get("DOSSIERS_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("DOSSIERS_DIR", "")
 
 
 def corps(path):
@@ -26,31 +25,36 @@ def lignes(t):
 
 
 def main():
-    orig, slug = sys.argv[1], sys.argv[2]
-    topic = os.path.join(ROOT, "topics", slug + ".md")
-    journal = os.path.join(ROOT, "journal", slug + "-journal.md")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("original", help="the dossier as it was before the split")
+    ap.add_argument("slug", help="slug of the split dossier in $DOSSIERS_DIR/topics/")
+    a = ap.parse_args()
+    if not ROOT:
+        sys.exit("check-journal.py: set DOSSIERS_DIR to your dossiers repository")
+    topic = os.path.join(ROOT, "topics", a.slug + ".md")
+    journal = os.path.join(ROOT, "journal", a.slug + "-journal.md")
     ecarts = []
     if not os.path.exists(journal):
-        ecarts.append("journal absent")
+        ecarts.append("journal missing")
     nouveau_topic = corps(topic)
     nouveau = lignes(nouveau_topic) | (lignes(corps(journal)) if os.path.exists(journal) else set())
-    perdues = [l for l in lignes(corps(orig)) if l not in nouveau]
+    perdues = [l for l in lignes(corps(a.original)) if l not in nouveau]
     for l in perdues[:10]:
-        ecarts.append("ligne perdue : " + l[:120])
+        ecarts.append("lost line: " + l[:120])
     if len(perdues) > 10:
-        ecarts.append(f"... {len(perdues)} lignes perdues au total")
-    for l in lignes(corps(orig)):
+        ecarts.append(f"... {len(perdues)} lost lines in total")
+    for l in lignes(corps(a.original)):
         if re.search(r"\[(task|cal):[^\]]+\]", l) and l not in lignes(nouveau_topic):
-            ecarts.append("ligne projetee sortie du dossier : " + l[:120])
+            ecarts.append("projected line moved out of the dossier: " + l[:120])
     m = re.search(r"## État actuel\s*\n(.*?)(\n## |\Z)", nouveau_topic, re.S)
     if not m:
-        ecarts.append("pas de « ## État actuel »")
+        ecarts.append('no "## État actuel" section')
     else:
         n = len([l for l in m.group(1).splitlines() if l.strip()])
         if n > 15:
-            ecarts.append(f"État actuel trop long : {n} lignes")
+            ecarts.append(f'"## État actuel" too long: {n} lines')
     taille = os.path.getsize(topic)
-    print(f"{slug}: dossier {taille // 1024} Ko, {'conforme' if not ecarts else str(len(ecarts)) + ' ecart(s)'}")
+    print(f"{a.slug}: dossier {taille // 1024} KB, {'compliant' if not ecarts else str(len(ecarts)) + ' difference(s)'}")
     for e in ecarts:
         print("  " + e)
     sys.exit(1 if ecarts else 0)
