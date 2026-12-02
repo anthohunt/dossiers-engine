@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""ics-import.py : importe une invitation .ics (stdin) dans Google Calendar.
+"""ics-import.py: import an .ics invitation (read on stdin) into Google Calendar.
 
-Pour importer une invitation reçue par mail (pièce jointe .ics) sans passer par l'interface de l'agenda.
-Réutilise le jeton du projecteur de dossiers (gauth.py, même agenda).
+Adds an invitation received by e-mail (.ics attachment) without going through the calendar's web interface.
+Reuses the projector's token (gauth.py, same calendar).
 
-Par VEVENT : cherche l'event par iCalUID ; absent -> events.import ;
-présent -> patch des champs qui changent ; METHOD:CANCEL -> statut annulé.
-Sortie : une ligne JSON {ok, events:[{action, summary, start, end, link, id}]}.
-Options : --dry-run (ne touche pas à l'agenda), --calendar <id> (défaut primary).
+For each VEVENT: look the event up by iCalUID; missing -> events.import;
+present -> patch the fields that changed; METHOD:CANCEL -> status cancelled.
+Output: one JSON line {ok, events:[{action, summary, start, end, link, id}]}.
 """
 import sys, json, argparse, datetime, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +17,7 @@ FIELDS = ("summary", "location", "description", "start", "end", "status", "seque
 
 
 def _when(prop):
-    """Propriété DTSTART/DTEND -> dict Google ({date} ou {dateTime,timeZone})."""
+    """DTSTART/DTEND property -> Google dict ({date} or {dateTime, timeZone})."""
     v = prop.dt
     if isinstance(v, datetime.datetime):
         tzid = prop.params.get("TZID")
@@ -49,6 +48,9 @@ def events_from_ics(raw):
         elif ev.get("DURATION") is not None:
             end = ev["DTSTART"].dt + ev["DURATION"].dt
             body["end"] = _when(type("P", (), {"dt": end, "params": ev["DTSTART"].params})())
+        elif "date" in body["start"]:
+            # All-day event without DTEND: one day (Google's end date is exclusive).
+            body["end"] = {"date": (ev["DTSTART"].dt + datetime.timedelta(days=1)).isoformat()}
         else:
             body["end"] = dict(body["start"])
         for k in ("summary", "location", "description"):
@@ -77,7 +79,7 @@ def _differs(ev, body):
     for k in FIELDS:
         if k in body and ev.get(k) != body[k]:
             if k in ("start", "end"):
-                # Google renvoie un offset ; on compare après normalisation grossière
+                # Google returns an offset: compare after a rough normalisation
                 a, b = ev.get(k, {}), body[k]
                 same = ("date" in a and a.get("date") == b.get("date")) or (
                     "dateTime" in a and b.get("dateTime") and a["dateTime"][:19] == b["dateTime"][:19]
@@ -89,14 +91,14 @@ def _differs(ev, body):
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--calendar", default="primary")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry-run", action="store_true", help="print the events, do not touch the calendar")
+    ap.add_argument("--calendar", default="primary", help="calendar id (default: primary)")
     a = ap.parse_args()
     raw = sys.stdin.buffer.read()
     method, bodies = events_from_ics(raw)
     if not bodies:
-        print(json.dumps({"ok": False, "error": "aucun VEVENT dans le fichier"}))
+        print(json.dumps({"ok": False, "error": "no VEVENT in the input"}))
         return 2
     if a.dry_run:
         print(json.dumps({"ok": True, "dry": True, "method": method,
@@ -114,17 +116,17 @@ def main():
             patch = _differs(ev, body)
             if patch:
                 ev = svc.events().patch(calendarId=a.calendar, eventId=ev["id"], body=patch).execute()
-                action = "mis à jour" if body["status"] != "cancelled" else "annulé"
+                action = "updated" if body["status"] != "cancelled" else "cancelled"
             else:
-                action = "déjà à jour"
+                action = "up to date"
         else:
             if body["status"] == "cancelled":
-                results.append({"action": "annulation ignorée (absent)", "summary": body.get("summary")})
+                results.append({"action": "cancellation ignored (not found)", "summary": body.get("summary")})
                 continue
             body.setdefault("reminders", {"useDefault": False, "overrides": [
                 {"method": "popup", "minutes": 1440}, {"method": "popup", "minutes": 60}]})
             ev = svc.events().import_(calendarId=a.calendar, body=body).execute()
-            action = "ajouté"
+            action = "added"
         results.append({"action": action, "summary": ev.get("summary"), "start": ev.get("start"),
                         "end": ev.get("end"), "link": ev.get("htmlLink"), "id": ev.get("id")})
     print(json.dumps({"ok": True, "method": method, "events": results}, ensure_ascii=False))
