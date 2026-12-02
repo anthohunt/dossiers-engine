@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verifie le decoupage d'un dossier en « etat present » + journal.
 
-    verifier-journal.py <original.md> <slug>
+    check-journal.py <original.md> <slug>
 
 - aucune ligne du corps original ne se perd : chacune se retrouve, telle quelle,
   dans topics/<slug>.md ou dans journal/<slug>-journal.md ;

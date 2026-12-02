@@ -55,7 +55,7 @@ def main():
         # Single-line `aliases: [a, b, c]` in front-matter -> shown in-context
         # so the spoken name resolves without grep. feedback/user have none.
         aliases = fm.get("aliases", "").strip().strip("[]").strip()
-        # normaliser.py ecrit la liste en YAML : un alias contenant « : » ou « , »
+        # normalize.py ecrit la liste en YAML : un alias contenant « : » ou « , »
         # y est entre guillemets ; on les retire pour l'index.
         aliases = ", ".join(a.strip().strip("'\"") for a in aliases.split(", ")) if aliases else ""
         # MEMORY.md est charge en entier dans le contexte de chaque session :

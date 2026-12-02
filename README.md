@@ -22,14 +22,14 @@ never publish them. Fictional examples are in `examples/`.
 | Path | Role |
 | --- | --- |
 | `scripts/gen-index.py` | Builds `MEMORY.md` from `topics/*.md` (slug, type, aliases, one-line summary). Warns past 40 KB. |
-| `scripts/normaliser.py` | Keeps every header in one flat, Obsidian-readable format and fixes broken `[[links]]` (idempotent). |
-| `scripts/verifier-journal.py` | Checks that splitting a long dossier into "state + journal" lost no line. |
+| `scripts/normalize.py` | Keeps every header in one flat, Obsidian-readable format and fixes broken `[[links]]` (idempotent). |
+| `scripts/check-journal.py` | Checks that splitting a long dossier into "state + journal" lost no line. |
 | `scripts/projector/project.py` | Pending → Google Tasks, RDV → Google Calendar (visio links, external attendees skipped), Alarme → alarm command. |
-| `scripts/projector/autoriser.py`, `gauth.py` | One-time Google OAuth ("desktop app" client) and token refresh. |
+| `scripts/projector/authorize.py`, `gauth.py` | One-time Google OAuth ("desktop app" client) and token refresh. |
 | `scripts/projector/ics-import.py` | Imports an `.ics` invitation (stdin) into Google Calendar (insert, update, cancel). |
 | `scripts/sync.sh` | The sync loop: commit, fetch, rebase/merge, normalise, index, project, push; writes `.sync_broken` on a real conflict instead of failing silently. |
 | `scripts/sync-watch/` | Phone notification (ntfy) when a sync has been failing for 15 minutes. systemd units included. |
-| `scripts/ntfy-alarm.sh`, `alarme-ntfy.sh`, `ntfy-server/` | Self-hosted [ntfy](https://ntfy.sh) alarms that ring on the phone, with a silent heads-up 2 h before; docker-compose for the server. |
+| `scripts/ntfy-alarm.sh`, `ntfy-alarm-adapter.sh`, `ntfy-server/` | Self-hosted [ntfy](https://ntfy.sh) alarms that ring on the phone, with a silent heads-up 2 h before; docker-compose for the server. |
 | `skills/` | `update-dossier` and `open-dossier` (Claude Code skills, French). |
 | `examples/` | Three invented dossiers and a journal. |
 | `tests/` | Tests on real files and a throw-away git repo; the projector talks to a fake Google that records calls. |
@@ -64,7 +64,7 @@ python3 -m unittest discover -s tests
 
 ```bash
 python3 -m pip install -r scripts/projector/requirements.txt
-python3 scripts/projector/autoriser.py client_secret.json   # opens a browser, writes ~/.config/dossiers-engine/token.json
+python3 scripts/projector/authorize.py client_secret.json   # opens a browser, writes ~/.config/dossiers-engine/token.json
 export DOSSIERS_TZ=Europe/Paris                              # time zone of the hours written in your dossiers (default UTC)
 python3 scripts/projector/project.py                         # for real
 ```
@@ -79,7 +79,7 @@ calendar named by `calendar: <calendarId>` in the front-matter. The token and th
 # remote required: git -C $DOSSIERS_DIR remote add origin <your private remote>
 DOSSIERS_PROJECTEUR_PYTHON=$(which python3) bash scripts/sync.sh      # cron: * * * * * with DOSSIERS_CRON=1
 cp scripts/ntfy.env.example ~/.config/dossiers-engine/ntfy.env       # edit URL, topic, token (chmod 600)
-export DOSSIERS_ALARM_CMD="$PWD/scripts/alarme-ntfy.sh"              # the projector rings alarms through it
+export DOSSIERS_ALARM_CMD="$PWD/scripts/ntfy-alarm-adapter.sh"              # the projector rings alarms through it
 ```
 
 Settings (environment variables): `DOSSIERS_DIR` (your dossiers repository), `DOSSIERS_STATE` (logs and sync state,

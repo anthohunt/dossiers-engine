@@ -1,6 +1,6 @@
 #!/bin/bash
 # Adaptateur : traduit l'appel du projecteur (DOSSIERS_ALARM_CMD) vers ntfy-alarm.sh.
-#   alarme-ntfy.sh --hour 7 --minute 15 --label "Titre" [--days 2,3] [--silent] [--no-vibrate]
+#   ntfy-alarm-adapter.sh --hour 7 --minute 15 --label "Titre" [--days 2,3] [--silent] [--no-vibrate]
 # ntfy ne pose qu'une alarme ponctuelle : le jour meme a l'heure donnee. --days (recurrence), --silent et
 # --no-vibrate sont refuses (code 3) pour que le projecteur laisse la ligne en attente au lieu de mentir.
 set -euo pipefail

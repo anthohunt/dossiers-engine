@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Autorise le projecteur auprès de Google (une seule fois, sur une machine avec un navigateur).
 
-  autoriser.py client_secret.json
+  authorize.py client_secret.json
 
 `client_secret.json` : un identifiant OAuth de type « application de bureau », créé dans la console Google Cloud
 (API Google Tasks et Google Calendar activées). Écrit le jeton dans $DOSSIERS_GOOGLE_TOKEN

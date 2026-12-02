@@ -94,7 +94,7 @@ fi
 
 # 4) un seul format d'en-tete (lisible par Obsidian) : remet a plat ce qu'un agent
 # aurait ecrit autrement (bloc metadata: de l'outil memoire, liens mal ecrits).
-"$PYTHON" "$ENGINE/normaliser.py" --quiet >/dev/null 2>&1 || true
+"$PYTHON" "$ENGINE/normalize.py" --quiet >/dev/null 2>&1 || true
 
 # regenerate index
 "$PYTHON" "$ENGINE/gen-index.py" >/dev/null 2>&1 || fail "memory index generation failed"

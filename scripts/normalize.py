@@ -13,7 +13,7 @@ Un seul format, lisible par Obsidian (proprietes a plat) et par les scripts
   dans l'en-tete et dans le texte.
 
 Idempotent : sans changement a faire, aucun fichier n'est reecrit.
-Usage : normaliser.py [--dry] [--quiet]
+Usage : normalize.py [--dry] [--quiet]
 """
 import glob, json, os, re, sys, datetime
 import yaml

@@ -17,7 +17,7 @@ Donc le travail est : **éditer un fichier**, puis le commiter et le pousser.
 
 ## Format d'un dossier
 
-En-tête **à plat** (pas de bloc imbriqué) ; les liens de l'en-tête s'écrivent `'[[slug]]'`. `scripts/normaliser.py` remet
+En-tête **à plat** (pas de bloc imbriqué) ; les liens de l'en-tête s'écrivent `'[[slug]]'`. `scripts/normalize.py` remet
 tout dossier à ce format à chaque synchro, mais écrivez-le juste du premier coup.
 
 ```markdown

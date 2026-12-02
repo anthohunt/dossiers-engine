@@ -68,7 +68,7 @@ class TestNormaliser(Depot):
             ## État actuel
             • Voir [[reference-pain-au-levain]].
             """), encoding="utf-8")
-        r = run([sys.executable, SCRIPTS / "normaliser.py"], env=self.env)
+        r = run([sys.executable, SCRIPTS / "normalize.py"], env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
         t = (self.d / "topics" / "project_x.md").read_text(encoding="utf-8")
         head = t.split("---")[1]
@@ -78,11 +78,11 @@ class TestNormaliser(Depot):
         self.assertIn("type: project", head)
         self.assertIn("[[project_fete_du_quartier]]", head)                          # lien d'en-tête résolu
         self.assertIn("[[reference_pain_au_levain]]", t)                             # lien du texte corrigé (tirets)
-        again = run([sys.executable, SCRIPTS / "normaliser.py", "--dry"], env=self.env)
+        again = run([sys.executable, SCRIPTS / "normalize.py", "--dry"], env=self.env)
         self.assertIn("0 dossiers", again.stdout)                                    # idempotent
 
     def test_exemples_deja_normalises(self):
-        r = run([sys.executable, SCRIPTS / "normaliser.py", "--dry"], env=self.env)
+        r = run([sys.executable, SCRIPTS / "normalize.py", "--dry"], env=self.env)
         self.assertIn("0 dossiers", r.stdout, r.stdout + r.stderr)
 
 
@@ -92,10 +92,10 @@ class TestJournal(Depot):
         topic = (self.d / "topics" / "project_fete_du_quartier.md").read_text(encoding="utf-8")
         journal = (self.d / "journal" / "project_fete_du_quartier-journal.md").read_text(encoding="utf-8")
         orig.write_text(topic + "\n" + journal.split("---", 2)[2], encoding="utf-8")
-        r = run([sys.executable, SCRIPTS / "verifier-journal.py", orig, "project_fete_du_quartier"], env=self.env)
+        r = run([sys.executable, SCRIPTS / "check-journal.py", orig, "project_fete_du_quartier"], env=self.env)
         self.assertEqual(r.returncode, 0, r.stdout)
         orig.write_text(orig.read_text(encoding="utf-8") + "\n• une ligne qui a disparu\n", encoding="utf-8")
-        r = run([sys.executable, SCRIPTS / "verifier-journal.py", orig, "project_fete_du_quartier"], env=self.env)
+        r = run([sys.executable, SCRIPTS / "check-journal.py", orig, "project_fete_du_quartier"], env=self.env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("ligne perdue", r.stdout)
 

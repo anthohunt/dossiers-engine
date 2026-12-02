@@ -31,7 +31,7 @@ ALARMSET_RE = re.compile(r"\[alarm-(?:set|missed)[^\]]*\]")
 ALARM_DATE_RE = re.compile(r"^-\s*(?:~~)?\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+(.*)")
 ALARM_WEEKLY_RE = re.compile(r"^-\s*(?:~~)?\s*weekly:([A-Za-zÀ-ÿ,]+)\s+(\d{2}:\d{2})\s+(.*)", re.I)
 DAYMAP = {"DIM":1,"LUN":2,"MAR":3,"MER":4,"JEU":5,"VEN":6,"SAM":7}
-# Commande qui pose une alarme (voir alarme-ntfy.sh) ; absente = les lignes « ## Alarme » restent en attente.
+# Commande qui pose une alarme (voir ntfy-alarm-adapter.sh) ; absente = les lignes « ## Alarme » restent en attente.
 PHONE_ALARM = os.environ.get("DOSSIERS_ALARM_CMD", "")
 
 
