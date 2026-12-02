@@ -45,7 +45,7 @@ class TestIndex(Depot):
         self.assertEqual(r.returncode, 0, r.stderr)
         idx = (self.d / "MEMORY.md").read_text(encoding="utf-8")
         self.assertIn("- project_fete_du_quartier ⟨fête du quartier, fête des voisins, repas de rue,", idx)
-        self.assertIn("Repas de rue des Tilleuls le 20 juin 2026", idx)             # résumé = 1er point de l'état actuel
+        self.assertIn("Repas de rue des Tilleuls le 20 juin 2027", idx)             # résumé = 1er point de l'état actuel
         self.assertIn("- feedback_reponses_courtes — ", idx)                          # feedback : pas d'alias
         self.assertNotIn("⟨", [l for l in idx.splitlines() if "feedback_" in l][0])
 
@@ -156,11 +156,11 @@ class TestProjecteur(Depot):
     def test_projette_ecrit_les_marques_et_reste_idempotent(self):
         today = datetime.datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
         f = self.d / "topics" / "project_fete_du_quartier.md"
-        f.write_text(f.read_text(encoding="utf-8").replace("- 2026-06-20 09:00 Récupérer", f"- {today} 23:59 Récupérer"), encoding="utf-8")
+        f.write_text(f.read_text(encoding="utf-8").replace("- 2027-06-20 09:00 Récupérer", f"- {today} 23:59 Récupérer"), encoding="utf-8")
         r = run([sys.executable, self.faux / "project.py"], env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
         t = f.read_text(encoding="utf-8")
-        self.assertRegex(t, r"- Relancer la mairie .*\(due 2026-06-05\) \[task:T\d+\]")
+        self.assertRegex(t, r"- Relancer la mairie .*\(due 2027-06-05\) \[task:T\d+\]")
         self.assertRegex(t, r"Réunion des bénévoles chez Camille .*\[cal:E\d+\]")
         self.assertRegex(t, r"Repas de rue des Tilleuls \[cal:E\d+\]")
         self.assertIn(f"[alarm-set:{today}]", t)
@@ -176,7 +176,7 @@ class TestProjecteur(Depot):
     def test_invite_externe_saute_et_ligne_barree_supprime(self):
         f = self.d / "topics" / "project_fete_du_quartier.md"
         t = f.read_text(encoding="utf-8")
-        t = t.replace("- 2026-06-20 12:00 Repas de rue des Tilleuls", "- 2026-06-20 12:00 Repas @attendee=maire@example.org\n- ~~2026-06-21 10:00 Rangement~~ [cal:EXISTANT]")
+        t = t.replace("- 2027-06-20 12:00 Repas de rue des Tilleuls", "- 2026-06-20 12:00 Repas @attendee=maire@example.org\n- ~~2026-06-21 10:00 Rangement~~ [cal:EXISTANT]")
         f.write_text(t, encoding="utf-8")
         r = run([sys.executable, self.faux / "project.py"], env=self.env)
         self.assertIn("NEEDS_CONFIRM", r.stdout)
@@ -196,12 +196,12 @@ class TestProjecteur(Depot):
     def _alarme(self, ligne):
         f = self.d / "topics" / "project_fete_du_quartier.md"
         t = f.read_text(encoding="utf-8")
-        f.write_text(t.replace("- 2026-06-20 09:00 Récupérer les tables à la mairie", ligne), encoding="utf-8")
+        f.write_text(t.replace("- 2027-06-20 09:00 Récupérer les tables à la mairie", ligne), encoding="utf-8")
         return f
 
     def test_rdv_tardif_et_journee_entiere_finissent_apres_le_debut(self):
         f = self.d / "topics" / "project_fete_du_quartier.md"
-        t = f.read_text(encoding="utf-8").replace("- 2026-06-20 12:00 Repas de rue des Tilleuls",
+        t = f.read_text(encoding="utf-8").replace("- 2027-06-20 12:00 Repas de rue des Tilleuls",
                                                   "- 2026-06-20 23:30 Fin de soirée\n- 2026-06-21 Rangement")
         f.write_text(t, encoding="utf-8")
         r = run([sys.executable, self.faux / "project.py"], env=self.env)
