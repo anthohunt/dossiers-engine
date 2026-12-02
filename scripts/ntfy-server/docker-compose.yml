@@ -1,17 +1,17 @@
-# Serveur ntfy auto-heberge (notifications et alarmes sur le telephone).
-# Derriere un proxy HTTPS (Caddy, Traefik, nginx) qui envoie ntfy.example.org vers le port 8080 de cette machine.
-# Premiers pas : docker compose up -d ; puis creez un utilisateur et un jeton :
-#   docker compose exec ntfy ntfy user add --role=admin moi
-#   docker compose exec ntfy ntfy token add moi          -> a mettre dans ntfy.env (NTFY_TOKEN)
+# Self-hosted ntfy server (phone notifications and alarms).
+# Put it behind an HTTPS proxy (Caddy, Traefik, nginx) that sends ntfy.example.org to port 8080 of this machine.
+# First steps: edit server.yml (base-url), docker compose up -d, then create a user and a token:
+#   docker compose exec ntfy ntfy user add --role=admin me
+#   docker compose exec ntfy ntfy token add me          -> goes into ntfy.env (NTFY_TOKEN)
 services:
   ntfy:
-    image: binwiederhier/ntfy:latest
+    image: binwiederhier/ntfy:v2.38.3
     command: serve
     restart: unless-stopped
     environment:
       TZ: UTC
     volumes:
-      - ./etc:/etc/ntfy
+      - ./server.yml:/etc/ntfy/server.yml:ro
       - ./cache:/var/cache/ntfy
       - ./lib:/var/lib/ntfy
     ports:
