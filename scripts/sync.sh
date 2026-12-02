@@ -1,42 +1,52 @@
 #!/bin/bash
-# Synchronisation git du depot de dossiers (a lancer chaque minute : cron ou minuteur systemd).
-# Designed to NEVER silently fail: on conflict, sets a sentinel file
-# that any agent can detect at session start.
+# Git sync of the dossiers repository. Run it every minute (cron or a systemd timer).
+# It never fails silently: on a real conflict it writes $DOSSIERS_DIR/.sync_broken, and it always records the
+# outcome in $DOSSIERS_STATE/sync.status.json, which sync-watch reads to alert the phone.
+# Linux only (GNU flock, stat and date).
 
 set -Eeuo pipefail
 export GIT_TERMINAL_PROMPT=0
 
-ENGINE="$(cd "$(dirname "$0")" && pwd)"           # dossier scripts/ de ce depot
-REPO="${DOSSIERS_DIR:-$(cd "$ENGINE/.." && pwd)}"   # le depot de VOS dossiers (topics/, journal/, MEMORY.md)
+ENGINE="$(cd "$(dirname "$0")" && pwd)"            # scripts/ of this engine repository
+STATE="${DOSSIERS_STATE:-$HOME/.local/state/dossiers-engine}"   # logs and sync state, outside the repository
+PYTHON="${DOSSIERS_PYTHON:-python3}"                # interpreter with PyYAML
+# Interpreter with the Google libraries; projection is off when unset. The French name is still read.
+PROJECTOR_PYTHON="${DOSSIERS_PROJECTOR_PYTHON:-${DOSSIERS_PROJECTEUR_PYTHON:-}}"
+mkdir -p "$STATE"
+STATUS="$STATE/sync.status.json"
+
+status() {  # status <ok:true|false> [error]
+  "$PYTHON" -c 'import json,sys,time;json.dump({"ok":sys.argv[1]=="true","error":sys.argv[2],"at":int(time.time())},open(sys.argv[3],"w"))' \
+    "$1" "${2:-}" "$STATUS" 2>/dev/null || true
+}
+
+die() { echo "sync.sh: $1" >&2; status false "$1"; exit 1; }
+
+[ -n "${DOSSIERS_DIR:-}" ] || die "DOSSIERS_DIR is not set (path of your private dossiers repository)"
+REPO="$(cd "$DOSSIERS_DIR" 2>/dev/null && pwd)" || die "DOSSIERS_DIR does not exist: $DOSSIERS_DIR"
+[ "$REPO" != "$(cd "$ENGINE/.." && pwd)" ] || die "DOSSIERS_DIR points to the engine itself; use a separate private repository"
 export DOSSIERS_DIR="$REPO"
-STATE="${DOSSIERS_STATE:-$HOME/.local/state/dossiers-engine}"   # journaux et etat de la synchro (hors depot)
-PYTHON="${DOSSIERS_PYTHON:-python3}"       # interpreteur qui a PyYAML ; pour le projecteur : celui qui a les bibliotheques Google
-LOCK_FILE="$STATE/sync.lock"
+command -v flock >/dev/null || die "flock not found (util-linux); this script runs on Linux only"
+
 SENTINEL_BROKEN="$REPO/.sync_broken"
 ERROR_LOG="$STATE/sync-errors.log"
 
-mkdir -p "$STATE"
-
-# Single-writer constraint via flock (advisory lock)
-exec 200>"$LOCK_FILE"
-if ! flock -n 200; then
-  # another sync already running, that's fine
-  exit 0
-fi
+# One writer at a time (advisory lock). Another sync already running is not an error.
+exec 200>"$STATE/sync.lock"
+flock -n 200 || exit 0
 
 cd "$REPO"
+BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null)" || die "$REPO is not a git repository on a branch"
 
 fail() {
-  local reason="$1"
-  local head
+  local reason="$1" head timestamp
   head=$(git rev-parse HEAD 2>/dev/null || echo "?")
-  local timestamp
   timestamp=$(date -Is)
   {
     echo "[$timestamp] SYNC BROKEN"
     echo "  reason: $reason"
     echo "  HEAD: $head"
-    echo "  ahead/behind: $(git rev-list --left-right --count main...origin/main 2>/dev/null || echo '?/?')"
+    echo "  ahead/behind: $(git rev-list --left-right --count "$BRANCH...origin/$BRANCH" 2>/dev/null || echo '?/?')"
     echo "  git status:"
     git status -s 2>&1 | sed 's/^/    /'
     echo "---"
@@ -46,85 +56,72 @@ $timestamp
 $reason
 
 HEAD: $head
-Voir $ERROR_LOG pour le detail.
-Resolution : suivre la procedure dans scripts/sync.sh:fail() ou demander a un agent humain.
+Details: $ERROR_LOG
+To resolve: in $REPO, run "git pull --rebase origin $BRANCH", fix the conflicting files, "git rebase --continue",
+then run sync.sh again; it removes this file once a full sync succeeds.
 EOF
+  status false "$reason"
   exit 1
 }
 
 trap 'fail "unexpected failure at line $LINENO"' ERR
 
-# 1) commit any local working-tree changes (atomic in this step)
+# 1) Commit local changes.
 git add -A
 if ! git diff --cached --quiet; then
   git commit -m "sync: $(date -Is)" >/dev/null
 fi
 
-# 2) fetch remote
-git fetch origin main >/dev/null 2>&1 || fail "fetch failed"
+# 2) Fetch and integrate the remote: fast-forward, else rebase, else merge, else stop with .sync_broken.
+git fetch origin "$BRANCH" >/dev/null 2>&1 || fail "fetch failed"
 
-LOCAL=$(git rev-parse main)
-REMOTE=$(git rev-parse origin/main)
-BASE=$(git merge-base main origin/main 2>/dev/null || echo "")
+LOCAL=$(git rev-parse "$BRANCH")
+REMOTE=$(git rev-parse "origin/$BRANCH")
+BASE=$(git merge-base "$BRANCH" "origin/$BRANCH" 2>/dev/null || echo "")
 
-if [ "$LOCAL" = "$REMOTE" ]; then
-  : # already in sync
+if [ "$LOCAL" = "$REMOTE" ] || [ "$REMOTE" = "$BASE" ]; then
+  :  # in sync, or only ahead: pushed at step 5
 elif [ "$LOCAL" = "$BASE" ]; then
-  # local is strictly behind: fast-forward
-  git pull --ff-only origin main >/dev/null 2>&1 || fail "fast-forward pull failed"
-elif [ "$REMOTE" = "$BASE" ]; then
-  : # local ahead, we will push at the end
+  git pull --ff-only origin "$BRANCH" >/dev/null 2>&1 || fail "fast-forward pull failed"
+elif git pull --rebase --autostash origin "$BRANCH" >/dev/null 2>&1; then
+  :
 else
-  # diverged: try rebase first (clean linear history)
-  if git pull --rebase --autostash origin main >/dev/null 2>&1; then
-    : # rebase succeeded
-  else
-    git rebase --abort 2>/dev/null || true
-    # try a regular merge (3-way)
-    if git merge --no-edit origin/main >/dev/null 2>&1; then
-      : # merge succeeded
-    else
-      git merge --abort 2>/dev/null || true
-      # Both auto strategies failed -> DO NOT silently abort like before.
-      # Set sentinel and bail. Resolution is manual (human or smart agent).
-      fail "diverged & both rebase+merge auto-resolve failed (local=$LOCAL remote=$REMOTE)"
-    fi
+  git rebase --abort 2>/dev/null || true
+  if ! git merge --no-edit "origin/$BRANCH" >/dev/null 2>&1; then
+    git merge --abort 2>/dev/null || true
+    fail "diverged and both rebase and merge failed (local=$LOCAL remote=$REMOTE)"
   fi
 fi
 
-# 4) un seul format d'en-tete (lisible par Obsidian) : remet a plat ce qu'un agent
-# aurait ecrit autrement (bloc metadata: de l'outil memoire, liens mal ecrits).
+# 3) One header format (readable by Obsidian), then the index.
 "$PYTHON" "$ENGINE/normalize.py" --quiet >/dev/null 2>&1 || true
-
-# regenerate index
 "$PYTHON" "$ENGINE/gen-index.py" >/dev/null 2>&1 || fail "memory index generation failed"
 
-# 5) projecteur : ecrit en retour les pointeurs [task:ID] / [cal:ID]. Active seulement si DOSSIERS_PROJECTEUR_PYTHON
-# est defini (interpreteur avec les bibliotheques Google, voir README). Rythme : au plus une fois toutes les 9 min
-# sous systemd/cron (variable INVOCATION_ID ou DOSSIERS_CRON=1) ; un lancement a la main projette toujours.
-PROJ_STAMP="$STATE/projecteur.stamp"
-if [ -n "${DOSSIERS_PROJECTEUR_PYTHON:-}" ] && [ -x "$DOSSIERS_PROJECTEUR_PYTHON" ] && { { [ -z "${INVOCATION_ID:-}" ] && [ "${DOSSIERS_CRON:-0}" != 1 ]; } || [ ! -f "$PROJ_STAMP" ] || [ $(( $(date +%s) - $(stat -c %Y "$PROJ_STAMP") )) -ge 540 ]; }; then
+# 4) Projector: writes [task:ID] / [cal:ID] back into the dossiers. Under systemd or cron (INVOCATION_ID or
+#    DOSSIERS_CRON=1) it runs at most once every 9 minutes; a manual run always projects.
+PROJ_STAMP="$STATE/projector.stamp"
+if [ -n "$PROJECTOR_PYTHON" ] && [ -x "$PROJECTOR_PYTHON" ] && { { [ -z "${INVOCATION_ID:-}" ] && [ "${DOSSIERS_CRON:-0}" != 1 ]; } || [ ! -f "$PROJ_STAMP" ] || [ $(( $(date +%s) - $(stat -c %Y "$PROJ_STAMP") )) -ge 540 ]; }; then
   touch "$PROJ_STAMP"
-  "$DOSSIERS_PROJECTEUR_PYTHON" "$ENGINE/projector/project.py" >> "$REPO/.projector.log" 2>&1 || true
+  "$PROJECTOR_PYTHON" "$ENGINE/projector/project.py" --no-commit >> "$REPO/.projector.log" 2>&1 || true
 fi
 
-# 6) commit index + writebacks and push
 git add -A
 if ! git diff --cached --quiet; then
   git commit -m "sync: index+project" >/dev/null 2>&1
 fi
 
-# 7) push — retry once after a fresh fetch+rebase to handle race with concurrent laptop push
-if ! git push origin main >/dev/null 2>&1; then
-  git fetch origin main >/dev/null 2>&1 || true
-  if git pull --rebase --autostash origin main >/dev/null 2>&1; then
-    git push origin main >/dev/null 2>&1 || fail "push failed after rebase-retry"
+# 5) Push; on a race with another machine, fetch, rebase and retry once.
+if ! git push origin "$BRANCH" >/dev/null 2>&1; then
+  git fetch origin "$BRANCH" >/dev/null 2>&1 || true
+  if git pull --rebase --autostash origin "$BRANCH" >/dev/null 2>&1; then
+    git push origin "$BRANCH" >/dev/null 2>&1 || fail "push failed after rebase-retry"
   else
     git rebase --abort 2>/dev/null || true
     fail "push failed, retry rebase also failed"
   fi
 fi
 
-# Mark success only after the complete Git round trip.
+# Success only after the full round trip.
 rm -f "$SENTINEL_BROKEN"
 date -Is > "$STATE/sync.success"
+status true
