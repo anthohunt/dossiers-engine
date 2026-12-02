@@ -1,7 +1,15 @@
 __pycache__/
 *.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
 .env
 ntfy.env
 token.json
 client_secret*.json
 scripts/renames.json
+# Files the engine writes into a dossiers repository, never into this one
+MEMORY.md
+.projector.log
+.sync_broken
+.claude/settings.local.json
